@@ -1,0 +1,14 @@
+export interface Client { id: string; name: string; pan: string; password: string }
+export type LogLevel = 'info' | 'success' | 'warn' | 'error';
+export type ClientStatus = 'pending' | 'running' | 'done' | 'failed' | 'stopped';
+export interface LogEvent { time: string; level: LogLevel; message: string; clientId?: string }
+
+export interface RunOptions {
+  clients: Client[];
+  assessmentYear: string; // "2026-27"
+  outputDir: string;
+  headless: boolean;
+  signal?: AbortSignal;
+  onLog: (e: LogEvent) => void;
+  onStatus: (clientId: string, s: ClientStatus) => void;
+}
