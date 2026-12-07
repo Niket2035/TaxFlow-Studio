@@ -1,36 +1,33 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## TaxFlow Studio
 
-## Getting Started
+TaxFlow Studio is a local Next.js workspace for income-tax downloads and client
+management. The dashboard uses Prisma with SQLite for client records; portal
+passwords are encrypted before they are written to the database.
 
-First, run the development server:
+### Setup
+
+From the repository root, initialize the local database and generate Prisma's
+client:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run db:push
+npm run db:generate
+npm run dev --workspace dashboard
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). The main flow is:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- `/` — TaxFlow Studio home
+- `/it-suite` — income-tax module selection
+- `/tools/26as` — 26AS download workspace
+- `/tools/challan` — challan workspace
+- `/clients` — client and credential management
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The SQLite database is stored at `automation/prisma/taxflow.db` (ignored by
+Git). The encryption key and any legacy client-vault data are stored in the
+current user's `.automation-suite` directory. Existing encrypted client vault
+data is imported into SQLite the first time the dashboard reads the database.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+26AS download execution is connected to the existing portal automation.
+Challan and AIS/TIS screens are available as workspaces, but their portal
+automation is not yet connected.

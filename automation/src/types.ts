@@ -1,4 +1,12 @@
-export interface Client { id: string; name: string; pan: string; password: string }
+export interface Client {
+  id: string;
+  name: string;
+  pan: string;
+  password: string;
+  dob?: string;
+  email?: string;
+  mobile?: string;
+}
 export type LogLevel = 'info' | 'success' | 'warn' | 'error';
 export type ClientStatus = 'pending' | 'running' | 'done' | 'failed' | 'stopped';
 export interface LogEvent { time: string; level: LogLevel; message: string; clientId?: string }

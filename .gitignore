@@ -19,6 +19,8 @@
 
 # production
 /build
+/automation/prisma/taxflow.db
+/automation/prisma/taxflow.db-journal
 
 # misc
 .DS_Store
