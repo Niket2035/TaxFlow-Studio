@@ -1,8 +1,10 @@
 import path from "node:path";
 import { promises as fs } from "node:fs";
+import type { BrowserContext } from "playwright";
 import { launchBrowser } from "./browser";
 import { login } from "./login";
 import { download26AS } from "./download26as";
+import { AisNoDetailsError, downloadAisTis } from "./downloadAis";
 import type { LogLevel, RunOptions } from "./types";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -84,6 +86,8 @@ export async function runDownloads(opts: RunOptions) {
     signal,
     onLog,
     onStatus,
+    kind = "26as",
+    unlockPdfs = true,
   } = opts;
   const startedAt = Date.now();
   const log = (level: LogLevel, message: string, clientId?: string) =>
@@ -95,7 +99,13 @@ export async function runDownloads(opts: RunOptions) {
     });
 
   clients.forEach((c) => onStatus(c.id, "pending"));
-  log("info", `[26AS] Starting download: ${clients.length} client(s), AY ${assessmentYear}`);
+  const label = kind === "ais-tis" ? "AIS/TIS" : "26AS";
+  log("info", `[${label}] Starting download: ${clients.length} client(s), AY ${assessmentYear}`);
+  if (signal?.aborted) {
+    clients.forEach((client) => onStatus(client.id, "stopped"));
+    log("error", `[${label}] Automation stopped by user.`);
+    return;
+  }
 
   // Fake run so you can test the UI without touching the portal
   if (process.env.DRY_RUN === "1") {
@@ -105,49 +115,61 @@ export async function runDownloads(opts: RunOptions) {
         continue;
       }
       onStatus(c.id, "running");
-      log("info", `[26AS] Preview mode — no portal data will be downloaded.`, c.id);
+      log("info", `[${label}] Preview mode — no portal data will be downloaded.`, c.id);
       await sleep(1200);
-      log("success", `[26AS] Preview complete for ${c.name.toLocaleUpperCase()}.`, c.id);
+      if (signal?.aborted) {
+        onStatus(c.id, "stopped");
+        continue;
+      }
+      log("success", `[${label}] Preview complete for ${c.name.toLocaleUpperCase()}.`, c.id);
       onStatus(c.id, "done");
     }
-    log("success", "[26AS] Completed processing all clients!");
+    if (signal?.aborted) log("error", `[${label}] Automation stopped by user.`);
+    else log("success", `[${label}] Completed processing all clients!`);
     return;
   }
 
   const browser = await launchBrowser(headless);
-  signal?.addEventListener("abort", () => browser.close().catch(() => {}));
+  const closeBrowser = () => browser.close().catch(() => {});
+  if (signal?.aborted) void closeBrowser();
+  else signal?.addEventListener("abort", closeBrowser, { once: true });
   let completed = 0;
   let failed = 0;
+  let stopBatch = false;
 
   try {
     for (const client of clients) {
+      if (stopBatch) {
+        onStatus(client.id, "stopped");
+        continue;
+      }
       if (signal?.aborted) {
         onStatus(client.id, "stopped");
         continue;
       }
       onStatus(client.id, "running");
-      const ctx = await browser.newContext({
-        acceptDownloads: true,
-        viewport: { width: 1366, height: 850 },
-      });
-      const page = await ctx.newPage();
-      const clientLog = (message: string) => {
-        const entry = clientLogMessage(message, client.name);
-        if (entry) {
-          const clientPrefix = clients.length > 1 ? `${client.name}: ` : "";
-          log(entry.level, `[26AS] ${clientPrefix}${entry.text}`, client.id);
-        }
-      };
+      let ctx: BrowserContext | undefined;
       try {
+        ctx = await browser.newContext({
+          acceptDownloads: true,
+          viewport: { width: 1366, height: 850 },
+        });
+        const page = await ctx.newPage();
+        const clientLog = (message: string) => {
+          const entry = clientLogMessage(message, client.name);
+          if (entry) {
+            const clientPrefix = clients.length > 1 ? `${client.name}: ` : "";
+            log(entry.level, `[26AS] ${clientPrefix}${entry.text}`, client.id);
+          }
+        };
         await login(page, client, clientLog);
-        await download26AS(
-          ctx,
-          page,
-          client,
-          assessmentYear,
-          outputDir,
-          clientLog,
-        );
+        if (kind === "ais-tis") {
+          await downloadAisTis(ctx, page, client, assessmentYear, outputDir,
+            (message) => log("info", `[AIS/TIS] ${client.name}: ${message}`, client.id),
+            { unlock: unlockPdfs });
+        } else {
+          await download26AS(ctx, page, client, assessmentYear, outputDir, clientLog);
+        }
         completed++;
         onStatus(client.id, "done");
       } catch (e) {
@@ -156,9 +178,19 @@ export async function runDownloads(opts: RunOptions) {
         } else {
           failed++;
           const clientPrefix = clients.length > 1 ? `${client.name}: ` : "";
-          log("error", `[26AS] ${clientPrefix}${userFacingError(e)}`, client.id);
+          if (e instanceof AisNoDetailsError) {
+            stopBatch = true;
+            log(
+              "error",
+              `[AIS/TIS] ${clientPrefix}The portal reports that there are no ${e.kind} details to download. Stopping this run; remaining clients will be skipped.`,
+              client.id,
+            );
+          } else {
+            const detail = e instanceof Error ? e.message : String(e);
+            log("error", `[${label}] ${clientPrefix}${kind === "ais-tis" ? detail : userFacingError(e)}`, client.id);
+          }
           const safeClientId = client.id.replace(/[<>:"/\\|?*]+/g, "_");
-          for (const [i, p] of ctx.pages().entries()) {
+          for (const [i, p] of (ctx?.pages() ?? []).entries()) {
             const shot = path.join(
               outputDir,
               "_debug",
@@ -174,17 +206,19 @@ export async function runDownloads(opts: RunOptions) {
           onStatus(client.id, "failed");
         }
       } finally {
-        await ctx.close().catch(() => {});
+        await ctx?.close().catch(() => {});
       }
     }
   } finally {
     await browser.close().catch(() => {});
   }
   if (signal?.aborted) {
-    log("warn", "[26AS] Automation stopped.");
+    log("error", `[${label}] Automation stopped by user.`);
+  } else if (stopBatch) {
+    log("warn", `[AIS/TIS] Run stopped because the portal reported that there are no statement details to download.`);
   } else if (failed) {
-    log("warn", `[26AS] Finished with ${completed} completed and ${failed} failed.`);
+    log("warn", `[${label}] Finished with ${completed} completed and ${failed} failed.`);
   } else {
-    log("success", "[26AS] Completed processing all clients!");
+    log("success", `[${label}] Completed processing all clients!`);
   }
 }

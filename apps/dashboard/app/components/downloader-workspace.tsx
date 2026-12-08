@@ -52,10 +52,11 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
   const [logFilter, setLogFilter] = useState<LogFilter>("all");
   const [copiedLogs, setCopiedLogs] = useState(false);
   const [statuses, setStatuses] = useState<Record<string, Status>>({});
+  const [stopping, setStopping] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
   const [removing, setRemoving] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
+  const runIdRef = useRef<string | null>(null);
   const logEnd = useRef<HTMLDivElement>(null);
 
   async function loadClients() {
@@ -115,10 +116,14 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
   const statusEntries = Object.values(statuses);
   const hasProgress = running || statusEntries.length > 0;
   const doneCount = statusEntries.filter((s) => s === "done").length;
-  const failedCount = statusEntries.filter((s) => s === "failed" || s === "stopped").length;
+  const failedCount = statusEntries.filter((s) => s === "failed").length;
+  const stoppedCount = statusEntries.filter((s) => s === "stopped").length;
   const runningCount = statusEntries.filter((s) => s === "running").length;
   const totalForRun = Math.max(selected.size, statusEntries.length, 1);
-  const progressPct = Math.min(100, Math.round(((doneCount + failedCount) / totalForRun) * 100));
+  const progressPct = Math.min(
+    100,
+    Math.round(((doneCount + failedCount + stoppedCount) / totalForRun) * 100),
+  );
 
   const visibleLogs = useMemo(() => {
     if (logFilter === "all") return logs;
@@ -197,10 +202,9 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
       ]);
       return;
     }
-    if (tab !== "26as") return;
-
-    const controller = new AbortController();
-    abortRef.current = controller;
+    const runId = crypto.randomUUID();
+    runIdRef.current = runId;
+    setStopping(false);
     setRunning(true);
     setLogs([]);
     setLogFilter("all");
@@ -213,8 +217,10 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
           clientIds: [...selected],
           assessmentYear,
           headless: !showBrowser,
+          kind: tab === "ais" ? "ais-tis" : "26as",
+          unlockPdfs: true,
+          runId,
         }),
-        signal: controller.signal,
       });
       if (!response.ok) {
         const result = await response.json().catch(() => null);
@@ -253,7 +259,36 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
         ]);
       }
     } finally {
+      runIdRef.current = null;
+      setStopping(false);
       setRunning(false);
+    }
+  }
+
+  async function stop() {
+    const runId = runIdRef.current;
+    if (!runId || stopping) return;
+    setStopping(true);
+    try {
+      const response = await fetch("/api/26as/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error ?? "The run could not be stopped.");
+      }
+    } catch (error) {
+      setLogs((current) => [
+        ...current,
+        {
+          time: timeNow(),
+          level: "error",
+          message: error instanceof Error ? error.message : "The run could not be stopped.",
+        },
+      ]);
+      setStopping(false);
     }
   }
 
@@ -449,7 +484,7 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
                   onClick={() => setTab("ais")}
                   disabled={running}
                 >
-                  AIS &amp; TIS <span className="pill-soon">Soon</span>
+                  AIS &amp; TIS
                 </button>
               </div>
             )}
@@ -492,13 +527,13 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
             {!isChallan && tab === "ais" && (
               <div className="notice-box">
                 <span><InfoIcon size={15} /></span>
-                <p>AIS &amp; TIS downloads are not connected yet. 26AS downloads remain available.</p>
+                <p>Downloads both AIS and TIS PDFs for the selected assessment year. When a client has a date of birth saved, the PDFs are unlocked automatically.</p>
               </div>
             )}
             <div className="settings-actions">
               <button
                 className="button button-primary full-button"
-                disabled={running || selected.size === 0 || (!isChallan && tab !== "26as")}
+                disabled={running || selected.size === 0}
                 onClick={() => void start()}
               >
                 {running
@@ -507,8 +542,8 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
                 {!running && <ArrowRightIcon size={15} />}
               </button>
               {running && (
-                <button className="button button-danger full-button" onClick={() => abortRef.current?.abort()}>
-                  Stop run
+                <button className="button button-danger full-button" onClick={() => void stop()} disabled={stopping}>
+                  {stopping ? "Stopping…" : "Stop run"}
                 </button>
               )}
               <button className="button button-secondary full-button" onClick={() => void openFolder()}>
@@ -526,6 +561,7 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
                 {runningCount > 0 && <span className="stat-dot running">{runningCount} running</span>}
                 <span className="stat-dot done">{doneCount} done</span>
                 {failedCount > 0 && <span className="stat-dot failed">{failedCount} failed</span>}
+                {stoppedCount > 0 && <span className="stat-dot stopped">{stoppedCount} stopped</span>}
                 <span>{progressPct}%</span>
               </div>
             </div>
@@ -604,8 +640,8 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
               visibleLogs.map((log, index) => (
                 <div className={`log-entry ${log.level}`} key={`${log.time}-${index}`}>
                   <time>{log.time}</time>
-                  <span>{isChallan ? "[CHALLAN]" : "[26AS]"}</span>
-                  <p>{log.message.replace(/^\[(26AS|CHALLAN)\]\s*/i, "")}</p>
+                  <span>{isChallan ? "[CHALLAN]" : tab === "ais" ? "[AIS/TIS]" : "[26AS]"}</span>
+                  <p>{log.message.replace(/^\[(26AS|AIS\/TIS|CHALLAN)\]\s*/i, "")}</p>
                 </div>
               ))
             )}

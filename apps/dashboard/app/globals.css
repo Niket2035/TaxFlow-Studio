@@ -668,6 +668,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .stat-dot { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
 .stat-dot.done { color: #087154; }
 .stat-dot.failed { color: #a53d39; }
+.stat-dot.stopped { color: #966300; }
 .stat-dot.running { color: #1c6396; }
 .run-progress-bar {
   width: 100%;
