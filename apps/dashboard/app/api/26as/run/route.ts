@@ -1,13 +1,16 @@
 import { loadClients, runDownloads, OUTPUT_DIR } from "@suite/automation";
 import { registerRun, unregisterRun } from "../run-registry";
+import { getSessionUser } from "../../../lib/auth";
 
 export async function POST(req: Request) {
+  const user = await getSessionUser(req);
+  if (!user) return Response.json({ error: "Please sign in before running automation." }, { status: 401 });
   const { clientIds, assessmentYear, headless, kind, unlockPdfs, runId } =
     await req.json();
   if (!Array.isArray(clientIds) || !assessmentYear || typeof runId !== "string")
     return Response.json({ error: "Bad request" }, { status: 400 });
 
-  const clients = (await loadClients())
+  const clients = (await loadClients(user.id))
     .filter((c) => clientIds.includes(c.id))
     .slice(0, 20);
   const label = kind === "ais-tis" ? "AIS/TIS" : "26AS";

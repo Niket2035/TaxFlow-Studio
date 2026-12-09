@@ -18,6 +18,8 @@ import {
   ShieldCheckIcon,
   TrashIcon,
 } from "./icons";
+import UserMenu from "./user-menu";
+import { useAuth } from "./auth-context";
 
 type Client = {
   id: string;
@@ -44,6 +46,7 @@ const emptyForm: ClientForm = {
 };
 
 export default function ClientManager() {
+  const { user, loading: authLoading } = useAuth();
   const [clients, setClients] = useState<Client[]>([]);
   const [query, setQuery] = useState("");
   const [sortField, setSortField] = useState<SortField>("name");
@@ -65,6 +68,7 @@ export default function ClientManager() {
   }
 
   useEffect(() => {
+    if (authLoading || !user) return;
     let active = true;
     fetch("/api/clients")
       .then((response) => {
@@ -80,7 +84,11 @@ export default function ClientManager() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authLoading, user]);
+
+  useEffect(() => {
+    if (!authLoading && !user) setClients([]);
+  }, [authLoading, user]);
 
   useEffect(() => {
     if (!notice) return;
@@ -228,7 +236,7 @@ export default function ClientManager() {
           </Link>
         </div>
         <div className="topbar-actions">
-          <span className="avatar">NS</span>
+          <UserMenu />
         </div>
       </header>
 
@@ -246,10 +254,12 @@ export default function ClientManager() {
             <h1>Clients &amp; credentials</h1>
             <p>Manage the client details used across your IT Suite workspaces.</p>
           </div>
-          <button className="button button-primary" onClick={openAddForm}>
+          <button className="button button-primary" onClick={openAddForm} disabled={!user || authLoading}>
             <PlusIcon size={15} /> Add client
           </button>
         </div>
+
+        {!authLoading && !user && <div className="auth-required" role="status"><strong>Please sign in first.</strong><span>Sign in to add clients, view your client list, and run automation.</span><Link className="button button-primary button-small" href="/login?next=%2Fclients">Sign in</Link></div>}
 
         <div className="credential-summary">
           <div className="summary-icon">

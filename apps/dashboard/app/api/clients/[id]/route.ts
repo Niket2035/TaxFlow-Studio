@@ -1,12 +1,15 @@
 import { loadClients, saveClients } from "@suite/automation";
+import { getSessionUser } from "../../../lib/auth";
 
 
 export async function DELETE(
-  _: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const user = await getSessionUser(request);
+  if (!user) return Response.json({ error: "Please sign in first to manage clients." }, { status: 401 });
   const { id } = await params;
-  await saveClients((await loadClients()).filter((c) => c.id !== id));
+  await saveClients(user.id, (await loadClients(user.id)).filter((c) => c.id !== id));
   return Response.json({ ok: true });
 }
 
@@ -14,6 +17,8 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const user = await getSessionUser(req);
+  if (!user) return Response.json({ error: "Please sign in first to manage clients." }, { status: 401 });
   const { id } = await params;
   let body: Record<string, unknown>;
   try {
@@ -22,7 +27,7 @@ export async function PATCH(
     return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
   }
 
-  const clients = await loadClients();
+  const clients = await loadClients(user.id);
   const client = clients.find((item) => item.id === id);
   if (!client) return Response.json({ error: "Client not found." }, { status: 404 });
 
@@ -40,6 +45,6 @@ export async function PATCH(
   if (typeof body.dob === "string") client.dob = body.dob;
   if (typeof body.email === "string") client.email = body.email.trim();
   if (typeof body.mobile === "string") client.mobile = body.mobile.trim();
-  await saveClients(clients);
+  await saveClients(user.id, clients);
   return Response.json({ ok: true });
 }

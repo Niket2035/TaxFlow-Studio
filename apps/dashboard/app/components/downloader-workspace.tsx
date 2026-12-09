@@ -17,6 +17,9 @@ import {
   TerminalIcon,
   UsersIcon,
 } from "./icons";
+import UserMenu from "./user-menu";
+import { useAuth } from "./auth-context";
+import ClientActionLink from "./client-action-link";
 
 type ModuleKind = "26as" | "challan";
 type Client = { id: string; name: string; pan: string };
@@ -39,6 +42,7 @@ const YEARS = Array.from({ length: 8 }, (_, index) => {
 });
 
 export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
+  const { user, loading: authLoading } = useAuth();
   const isChallan = kind === "challan";
   const title = isChallan ? "Challan Downloader" : "26AS & AIS Downloader";
   const [tab, setTab] = useState<"26as" | "ais">("26as");
@@ -71,6 +75,7 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
   }
 
   useEffect(() => {
+    if (authLoading || !user) return;
     let active = true;
     fetch("/api/clients")
       .then((response) => {
@@ -86,7 +91,14 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authLoading, user]);
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      setClients([]);
+      setSelected(new Set());
+    }
+  }, [authLoading, user]);
 
   useEffect(() => {
     logEnd.current?.scrollIntoView({ behavior: "smooth" });
@@ -189,6 +201,7 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
   }
 
   async function start() {
+    if (!user) return;
     if (selected.size === 0) return;
     if (isChallan) {
       setLogs((current) => [
@@ -335,10 +348,10 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
           </div>
         </div>
         <div className="topbar-actions">
-          <Link className="button button-quiet button-small" href="/clients">
+          <Link className="button button-quiet button-small" href={user ? "/clients" : "/login?next=%2Fclients"}>
             <UsersIcon size={14} /> Manage clients
           </Link>
-          <span className="avatar">NS</span>
+          <UserMenu />
         </div>
       </header>
 
@@ -360,10 +373,10 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
                 : "Select clients and an assessment year to prepare your downloads."}
             </p>
           </div>
-          <Link className="button button-primary" href="/clients">
-            <PlusIcon size={15} /> Add clients
-          </Link>
+          <ClientActionLink />
         </div>
+
+        {!authLoading && !user && <div className="auth-required" role="status"><strong>Please sign in first.</strong><span>Sign in to add clients or run automation.</span><Link className="button button-primary button-small" href="/login?next=%2Ftools%2F26as">Sign in</Link></div>}
 
         <div className="workspace-panels">
           <section className="panel client-panel">
@@ -533,7 +546,7 @@ export default function DownloaderWorkspace({ kind }: { kind: ModuleKind }) {
             <div className="settings-actions">
               <button
                 className="button button-primary full-button"
-                disabled={running || selected.size === 0}
+                disabled={!user || running || selected.size === 0}
                 onClick={() => void start()}
               >
                 {running

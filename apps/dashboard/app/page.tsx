@@ -1,6 +1,7 @@
 import Link from "next/link";
 import HomeSuites from "./components/home-suites";
 import { UsersIcon } from "./components/icons";
+import UserMenu from "./components/user-menu";
 
 export default function Home() {
   return (
@@ -16,9 +17,7 @@ export default function Home() {
             <UsersIcon size={15} />
             Client manager
           </Link>
-          <span className="avatar" aria-label="Niket">
-            NS
-          </span>
+          <UserMenu />
         </div>
       </header>
 

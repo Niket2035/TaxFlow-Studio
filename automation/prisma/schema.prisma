@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  output   = "../node_modules/.prisma/automation-client"
 }
 
 datasource db {
@@ -10,7 +11,9 @@ datasource db {
 model Client {
   id                String   @id
   name              String
-  pan               String   @unique
+  pan               String
+  ownerId           String?
+  owner             User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   passwordEncrypted String
   dob               String   @default("")
   email             String   @default("")
@@ -18,4 +21,28 @@ model Client {
   sortOrder         Int      @default(0)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
+
+  @@unique([ownerId, pan])
+  @@index([ownerId])
+}
+
+model User {
+  id           String    @id
+  name         String
+  email        String    @unique
+  passwordHash String
+  clients      Client[]
+  sessions     Session[]
+  createdAt    DateTime  @default(now())
+}
+
+model Session {
+  id        String   @id
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

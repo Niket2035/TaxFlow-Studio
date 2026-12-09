@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { loadClients, saveClients } from "@suite/automation";
+import { getSessionUser } from "../../lib/auth";
 
-export async function GET() {
-  const clients = await loadClients();
+export async function GET(request: Request) {
+  const user = await getSessionUser(request);
+  if (!user) return Response.json({ error: "Please sign in first to access clients." }, { status: 401 });
+  const clients = await loadClients(user.id);
   return Response.json(
     clients.map(({ id, name, pan, dob, email, mobile }) => ({
       id,
@@ -16,6 +19,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const user = await getSessionUser(req);
+  if (!user) return Response.json({ error: "Please sign in first to add clients." }, { status: 401 });
   let body: Record<string, unknown>;
   try {
     body = await req.json();
@@ -31,7 +36,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "Invalid PAN format" }, { status: 400 });
   if (!password) return Response.json({ error: "Password is required" }, { status: 400 });
 
-  const clients = await loadClients();
+  const clients = await loadClients(user.id);
   if (clients.some((client) => client.pan === PAN))
     return Response.json({ error: "PAN already added" }, { status: 409 });
   clients.push({
@@ -43,6 +48,6 @@ export async function POST(req: Request) {
     email: typeof body.email === "string" ? body.email.trim() : "",
     mobile: typeof body.mobile === "string" ? body.mobile.trim() : "",
   });
-  await saveClients(clients);
+  await saveClients(user.id, clients);
   return Response.json({ ok: true });
 }

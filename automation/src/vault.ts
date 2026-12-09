@@ -1,13 +1,13 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient } from "../node_modules/.prisma/automation-client";
 import { APP_DIR } from "./paths";
 import type { Client } from "./types";
 
 const KEY_FILE = path.join(APP_DIR, "vault.key");
 const DATA_FILE = path.join(APP_DIR, "clients.enc");
-const prisma = new PrismaClient();
+export const prisma = new PrismaClient();
 let initialization: Promise<void> | undefined;
 
 async function getKey(): Promise<Buffer> {
@@ -87,7 +87,7 @@ async function ensureInitialized(): Promise<void> {
       if (legacyKey.length !== 32) throw new Error("Stored client vault key is invalid.");
 
       const clients = await readLegacyClients(legacyKey);
-      if (clients.length > 0) await saveClientsToDatabase(clients);
+      if (clients.length > 0) await saveClientsToDatabase(null, clients);
     })().catch((error) => {
       initialization = undefined;
       throw error;
@@ -96,16 +96,17 @@ async function ensureInitialized(): Promise<void> {
   await initialization;
 }
 
-async function saveClientsToDatabase(clients: Client[]): Promise<void> {
+async function saveClientsToDatabase(ownerId: string | null, clients: Client[]): Promise<void> {
   const key = await getKey();
   await prisma.$transaction(async (tx) => {
     const ids = clients.map(({ id }) => id);
-    await tx.client.deleteMany({ where: { id: { notIn: ids } } });
+    await tx.client.deleteMany({ where: { ownerId, id: { notIn: ids } } });
     for (const [sortOrder, client] of clients.entries()) {
       await tx.client.upsert({
         where: { id: client.id },
         create: {
           id: client.id,
+          ownerId,
           name: client.name,
           pan: client.pan,
           passwordEncrypted: encrypt(client.password, key),
@@ -116,6 +117,7 @@ async function saveClientsToDatabase(clients: Client[]): Promise<void> {
         },
         update: {
           name: client.name,
+          ownerId,
           pan: client.pan,
           passwordEncrypted: encrypt(client.password, key),
           dob: client.dob ?? "",
@@ -128,10 +130,10 @@ async function saveClientsToDatabase(clients: Client[]): Promise<void> {
   });
 }
 
-export async function loadClients(): Promise<Client[]> {
+export async function loadClients(ownerId: string): Promise<Client[]> {
   await ensureInitialized();
   const key = await getKey();
-  const clients = await prisma.client.findMany({ orderBy: { sortOrder: "asc" } });
+  const clients = await prisma.client.findMany({ where: { ownerId }, orderBy: { sortOrder: "asc" } });
   return clients.map((client) => ({
     id: client.id,
     name: client.name,
@@ -143,7 +145,7 @@ export async function loadClients(): Promise<Client[]> {
   }));
 }
 
-export async function saveClients(clients: Client[]): Promise<void> {
+export async function saveClients(ownerId: string, clients: Client[]): Promise<void> {
   await ensureInitialized();
-  await saveClientsToDatabase(clients);
+  await saveClientsToDatabase(ownerId, clients);
 }

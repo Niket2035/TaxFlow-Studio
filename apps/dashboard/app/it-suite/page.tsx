@@ -1,6 +1,8 @@
 import Link from "next/link";
 import ITSuiteHub from "../components/it-suite-hub";
-import { ArrowLeftIcon, PlusIcon } from "../components/icons";
+import { ArrowLeftIcon } from "../components/icons";
+import UserMenu from "../components/user-menu";
+import ClientActionLink from "../components/client-action-link";
 
 export default function ITSuitePage() {
   return (
@@ -16,10 +18,8 @@ export default function ITSuitePage() {
           </div>
         </div>
         <div className="topbar-actions">
-          <Link className="button button-primary button-small" href="/clients">
-            <PlusIcon size={14} /> Add clients
-          </Link>
-          <span className="avatar">NS</span>
+          <ClientActionLink />
+          <UserMenu />
         </div>
       </header>
 

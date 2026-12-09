@@ -109,6 +109,15 @@ export function UsersIcon(props: IconProps) {
   );
 }
 
+export function UserIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M5 21a7 7 0 0 1 14 0" />
+    </BaseIcon>
+  );
+}
+
 export function ShieldCheckIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>
